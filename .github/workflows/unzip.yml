@@ -1,9 +1,9 @@
 name: unzip
 on: [push, workflow_dispatch]
-permissions: contents: write
+permissions:
+  contents: write
 jobs:
   unzip:
-    if: contains(github.event.head_commit.message, '油库账通云端版')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
