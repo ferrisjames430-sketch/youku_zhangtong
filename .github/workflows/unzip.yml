@@ -9,6 +9,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           unzip -o youku-zhangtong.zip
+          rm -rf youku-zhangtong-github/.github
           cp -r youku-zhangtong-github/* youku-zhangtong-github/.[!.]* . 2>/dev/null || true
           rm -rf youku-zhangtong-github youku-zhangtong.zip
           git config user.name github-actions
