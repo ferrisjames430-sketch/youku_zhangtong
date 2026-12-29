@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: youku-zhangtong
+    runtime: docker
+    plan: starter
+    healthCheckPath: /healthz
+    envVars:
+      - key: DATA_DIR
+        value: /app/data
+      # - key: OCR_API_URL   # optional photo-recognition service
+      #   sync: false
+    disk:
+      name: data
+      mountPath: /app/data
+      sizeGB: 1

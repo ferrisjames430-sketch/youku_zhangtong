@@ -1,0 +1,11 @@
+{
+  "name": "youku-zhangtong",
+  "version": "2.0.0",
+  "description": "油库账通云端版：油库出入库记账、库存、油价、统计对账、Excel导入导出、管理员/客户登录",
+  "private": true,
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node test/smoke.js"
+  }
+}
