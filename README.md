@@ -70,6 +70,7 @@ docker run -d -p 3000:3000 -v youku-data:/app/data youku-zhangtong
 |---|---|---|
 | `PORT` | 监听端口 | `3000` |
 | `DATA_DIR` | 数据库文件目录（生产环境指向持久化磁盘） | `./data` |
+| `DATABASE_URL` | 外部 PostgreSQL 连接串（如 Neon 免费版）；设置后数据存云数据库，重启/休眠不丢，未设置则用本地 SQLite | 无 |
 | `OCR_API_URL` | 拍照识别服务地址（可选） | 未配置 |
 | `OCR_API_KEY` | OCR 服务的 Bearer Key（可选） | — |
 

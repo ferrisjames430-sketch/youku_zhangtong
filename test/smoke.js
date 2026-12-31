@@ -14,7 +14,7 @@ async function call(method, p, body, raw) {
 (async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'youku-'));
   const srv = spawn(process.execPath, ['src/server.js'], { cwd: path.join(__dirname, '..'),
-    env: { ...process.env, PORT, DATA_DIR: dir }, stdio: 'pipe' });
+    env: { ...process.env, PORT, DATA_DIR: dir, DATABASE_URL: process.env.SMOKE_DATABASE_URL || '' }, stdio: 'pipe' });
   try {
     for (let i = 0; i < 50; i++) { try { if ((await fetch(BASE + '/healthz')).ok) break; } catch {} await new Promise(r => setTimeout(r, 100)); }
     check('healthz + setup status', (await call('GET', '/api/setup-status')).data.needs_setup === true);
@@ -58,6 +58,9 @@ async function call(method, p, body, raw) {
       { name: '油价', rows: [['日期', '进价', '发价'], [today, 6400, 6800]] }]), true);
     check('import xlsx (1 tx, 1 price, 1 skipped)', imp.data.transactions === 1 && imp.data.prices === 1 && imp.data.skipped.length === 1, JSON.stringify(imp.data));
     check('inventory after import 135', (await call('GET', '/api/dashboard')).data.inventory_tons === 135);
+    const imported = (await call('GET', '/api/transactions')).data.transactions.find(t => t.note === '导入测试');
+    const bulk = await call('POST', '/api/transactions/bulk', { ids: [imported.id], date: today, fix_kg: false });
+    check('bulk update date', bulk.status === 200 && bulk.data.updated === 1, JSON.stringify(bulk.data));
     check('ocr unconfigured -> 501 honest', (await call('POST', '/api/ocr', { image: 'data:image/jpeg;base64,AAAA' })).status === 501);
     check('frontend served', (await (await fetch(BASE + '/')).text()).includes('油库账通'));
     check('wrong password rejected', (cookie = '', (await call('POST', '/api/login', { username: 'boss', password: 'wrong' })).status === 401));
