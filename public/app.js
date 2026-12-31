@@ -129,11 +129,23 @@ async function renderRecord(type) {
 }
 function calcAmount() { const t = parseFloat($('#f-tons').value), p = parseFloat($('#f-price').value);
   if (t > 0 && p > 0) $('#f-amount').value = Math.round(t * p * 100) / 100; }
-async function addCustomer() {
-  const name = prompt('新客户名称'); if (!name) return;
-  const { id } = await post('/api/customers', { name });
-  customers = (await api('/api/customers')).data.customers;
-  toast('客户已添加'); renderRecord('out').then(() => { $('#f-customer').value = id; });
+function addCustomer() {
+  return new Promise(resolve => {
+    const box = document.createElement('div');
+    box.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:99;display:flex;align-items:center;justify-content:center;padding:20px';
+    box.innerHTML = '<div style="background:#fff;border-radius:16px;padding:20px;width:100%;max-width:340px"><div style="font-size:18px;font-weight:700;margin-bottom:12px">新客户名称</div><input id="nc-name" style="width:100%;font-size:18px;padding:12px;box-sizing:border-box"><div style="display:flex;gap:10px;margin-top:16px"><button id="nc-cancel" style="flex:1;padding:12px">取消</button><button id="nc-ok" class="primary" style="flex:1;padding:12px">添加</button></div></div>';
+    document.body.appendChild(box);
+    const input = box.querySelector('#nc-name'); input.focus();
+    box.querySelector('#nc-cancel').onclick = () => { box.remove(); resolve(); };
+    box.querySelector('#nc-ok').onclick = async () => {
+      const name = input.value.trim(); if (!name) return;
+      const { id } = await post('/api/customers', { name });
+      customers = (await api('/api/customers')).data.customers;
+      box.remove(); toast('客户已添加');
+      if ($('#f-customer')) renderRecord('out').then(() => { $('#f-customer').value = id; });
+      resolve();
+    };
+  });
 }
 function onPhotos(input) {
   photos = [];
