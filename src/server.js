@@ -237,6 +237,19 @@ async function handle(req, res) {
         tx.type, tx.date, tx.customer_id, tx.plate, tx.tons, tx.unit_price, tx.amount, JSON.stringify(tx.photos), tx.note, me.id).lastInsertRowid;
       audit(me.id, 'tx.create', `${tx.type} ${tx.date} ${tx.tons}t ¥${tx.amount}`);
       return send(res, 200, { id: Number(id), amount: tx.amount, ...inventory() }); }
+    if (p === '/api/transactions/bulk' && method === 'POST') { if (needAdmin()) return;
+      const b = await jsonBody(req);
+      const ids = Array.isArray(b.ids) ? b.ids.map(Number).filter(Number.isInteger) : [];
+      if (!ids.length) return err(res, 400, '未选择记录');
+      if (b.date && !/^\d{4}-\d{2}-\d{2}$/.test(b.date)) return err(res, 400, '日期格式错误');
+      for (const id of ids) {
+        const old = one('SELECT * FROM transactions WHERE id=?', id); if (!old) continue;
+        const tons = b.fix_kg ? old.tons / 1000 : old.tons;
+        const unitPrice = b.fix_kg ? old.unit_price * 1000 : old.unit_price;
+        run('UPDATE transactions SET date=?,tons=?,unit_price=? WHERE id=?', b.date || old.date, tons, unitPrice, id);
+      }
+      audit(me.id, 'tx.bulk', `${ids.length} date=${b.date || ''} fix_kg=${!!b.fix_kg}`);
+      return send(res, 200, { ok: true, updated: ids.length }); }
     const txMatch = /^\/api\/transactions\/(\d+)$/.exec(p);
     if (txMatch && method === 'DELETE') { if (needAdmin()) return;
       run('DELETE FROM transactions WHERE id=?', +txMatch[1]); audit(me.id, 'tx.delete', txMatch[1]); return send(res, 200, { ok: true }); }

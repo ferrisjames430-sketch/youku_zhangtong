@@ -5,7 +5,14 @@ const THEMES = [['petrol', '石油绿', '#177245'], ['blue', '经典蓝', '#1d6f
   ['mint', '清新绿', '#0aa06e'], ['orange', '暖橙', '#e8760a'], ['pink', '草莓粉', '#e7548c']];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => '¥' + Number(n || 0).toLocaleString('zh-CN', { maximumFractionDigits: 2 });
-const tons = n => Number(n || 0).toLocaleString('zh-CN', { maximumFractionDigits: 3 }) + ' 吨';
+let unit = localStorage.getItem('unit') || 'kg';
+const unitLabel = () => unit === 'kg' ? '公斤' : '吨';
+const qtyNum = n => unit === 'kg' ? Number(n || 0) * 1000 : Number(n || 0);
+const qtyFmt = n => qtyNum(n).toLocaleString('zh-CN', { maximumFractionDigits: 3 });
+const tons = n => qtyFmt(n) + ' ' + unitLabel();
+const priceFmt = n => n == null ? '—' : (unit === 'kg' ? Number(n) / 1000 : Number(n)).toLocaleString('zh-CN', { maximumFractionDigits: 4 });
+function setUnit(u) { unit = u; localStorage.setItem('unit', u); render(); }
+const unitPicker = () => `<div class="chips"><button class="${unit === 'kg' ? 'active' : ''}" onclick="setUnit('kg')">公斤</button><button class="${unit === 'ton' ? 'active' : ''}" onclick="setUnit('ton')">吨</button></div>`;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 2600); }
 async function api(path, opts = {}) {
   const r = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts });
@@ -69,7 +76,7 @@ const statCard = (k, v) => `<div class="card stat"><div class="k">${k}</div><div
 async function renderHome() {
   dash = (await api('/api/dashboard')).data;
   if (dash.role === 'customer') {
-    app.innerHTML = `<div class="card"><div class="muted">今日发价</div><div class="big">${dash.sell_price ?? '—'}</div></div>
+    app.innerHTML = `<div class="card"><div class="muted">今日发价</div><div class="big">${priceFmt(dash.sell_price)} 元/${unitLabel()}</div></div>
       <div class="grid">${statCard('累计出库', tons(dash.my_out_tons))}${statCard('累计金额', money(dash.my_out_amount))}</div>
       <div class="card"><h3>我的最近记录</h3>${txTable(dash.recent)}</div>`;
     return;
@@ -77,7 +84,7 @@ async function renderHome() {
   const low = dash.low_stock_threshold > 0 && dash.inventory_tons < dash.low_stock_threshold;
   app.innerHTML = `
     <div class="card"><div class="muted">当前库存 ${low ? '⚠️ 低库存' : ''}</div><div class="big">${tons(dash.inventory_tons)}</div>
-      <div class="muted">今日进价 ${dash.price.cost_price ?? '—'} · 发价 ${dash.price.sell_price ?? '—'}</div></div>
+      <div class="muted">今日进价 ${priceFmt(dash.price.cost_price)} 元/${unitLabel()} · 发价 ${priceFmt(dash.price.sell_price)} 元/${unitLabel()}</div></div>
     <div class="grid"><button class="bigbtn out" onclick="renderRecord('out')">➖ 记出库</button>
       <button class="bigbtn in" onclick="renderRecord('in')">➕ 记入库</button></div><br>
     <div class="grid">${statCard('今日出库', tons(dash.day.out_tons) + '<br>' + money(dash.day.out_amount))}
@@ -87,9 +94,9 @@ async function renderHome() {
 }
 function txTable(rows) {
   if (!rows.length) return '<p class="muted">暂无记录</p>';
-  return `<table><tr><th>日期</th><th>类型/客户</th><th>吨数</th><th>金额</th></tr>${rows.map(t =>
+  return `<table><tr><th>日期</th><th>类型/客户</th><th>${unitLabel()}</th><th>金额</th></tr>${rows.map(t =>
     `<tr><td>${t.date.slice(5)}</td><td>${t.type === 'in' ? '入库' : esc(t.customer_name || '出库')}${t.plate ? '<br><span class="muted">' + esc(t.plate) + '</span>' : ''}</td>
-     <td class="${t.type === 'in' ? 'pos' : 'neg'}">${t.type === 'in' ? '+' : '−'}${t.tons}</td><td>${money(t.amount)}</td></tr>`).join('')}</table>`;
+     <td class="${t.type === 'in' ? 'pos' : 'neg'}">${t.type === 'in' ? '+' : '−'}${qtyFmt(t.tons)}</td><td>${money(t.amount)}</td></tr>`).join('')}</table>`;
 }
 
 async function renderRecord(type) {
@@ -97,18 +104,18 @@ async function renderRecord(type) {
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === 'record'));
   if (!dash) dash = (await api('/api/dashboard')).data;
   photos = [];
-  const price = type === 'in' ? dash.price.cost_price : dash.price.sell_price;
+  const priceRaw = type === 'in' ? dash.price.cost_price : dash.price.sell_price; const price = priceRaw == null ? null : (unit === 'kg' ? priceRaw / 1000 : priceRaw);
   app.innerHTML = `<div class="chips">
       <button class="${type === 'out' ? 'active' : ''}" onclick="renderRecord('out')">记出库</button>
       <button class="${type === 'in' ? 'active' : ''}" onclick="renderRecord('in')">记入库</button></div>
-    <div class="card"><h2>${type === 'out' ? '出库' : '入库'}</h2>
+    <div class="card"><h2>${type === 'out' ? '出库' : '入库'}</h2>${unitPicker()}
     <label>日期</label><input id="f-date" type="date" value="${dash.today}">
     ${type === 'out' ? `<label>客户</label><div class="row"><select id="f-customer">
       ${customers.map(c => `<option value="${c.id}" data-plate="${esc(c.plate)}">${esc(c.name)}</option>`).join('')}</select>
       <button style="flex:0 0 110px" onclick="addCustomer()">＋新客户</button></div>
       <label>车牌号</label><input id="f-plate" placeholder="如 粤B12345">` : ''}
-    <label>吨数</label><input id="f-tons" type="number" step="any" inputmode="decimal" oninput="calcAmount()">
-    <label>${type === 'in' ? '进价' : '发价'}（元/吨）</label><input id="f-price" type="number" step="any" inputmode="decimal" value="${price ?? ''}" oninput="calcAmount()">
+    <label>数量（${unitLabel()}）</label><input id="f-tons" type="number" step="any" inputmode="decimal" oninput="calcAmount()">
+    <label>${type === 'in' ? '进价' : '发价'}（元/${unitLabel()}）</label><input id="f-price" type="number" step="any" inputmode="decimal" value="${price ?? ''}" oninput="calcAmount()">
     <label>金额（自动算，可改）</label><input id="f-amount" type="number" step="any" inputmode="decimal">
     <label>照片（油表 / 客户 / 单据）</label>
     <input id="f-photo" type="file" accept="image/*" capture="environment" multiple onchange="onPhotos(this)">
@@ -150,7 +157,8 @@ async function ocrFill() {
   } catch (e) { toast(e.message); }
 }
 async function saveTx(type, confirm) {
-  const body = { type, date: $('#f-date').value, tons: $('#f-tons').value, unit_price: $('#f-price').value,
+  const q = parseFloat($('#f-tons').value), pr = parseFloat($('#f-price').value);
+  const body = { type, date: $('#f-date').value, tons: unit === 'kg' ? q / 1000 : q, unit_price: unit === 'kg' ? pr * 1000 : pr,
     amount: $('#f-amount').value, note: $('#f-note').value, photos, confirm,
     customer_id: $('#f-customer')?.value || null, plate: $('#f-plate')?.value || '' };
   const { status, data } = await api('/api/transactions', { method: 'POST', body: JSON.stringify(body) });
@@ -165,7 +173,12 @@ async function saveTx(type, confirm) {
 
 async function renderLedger() {
   const rows = (await api('/api/transactions')).data.transactions;
-  app.innerHTML = `<div class="card"><h2>账本</h2>
+  const tomorrow = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
+  app.innerHTML = `<div class="card"><h2>账本</h2>${unitPicker()}
+    ${me.role === 'admin' ? `<div class="warn"><b>批量修改</b>：勾选记录后可改日期；如果数量当时是按公斤填的（如 195），点“按公斤修正”会自动换算，金额不变。<br>
+    <div class="row" style="margin-top:10px"><input type="date" id="bulk-date" value="${tomorrow}">
+    <button class="primary" style="flex:0 0 130px" onclick="bulkTx(false)">改到这个日期</button></div>
+    <button style="width:100%;margin-top:10px" onclick="bulkTx(true)">改日期 + 按公斤修正数量</button></div>` : ''}
     <input id="kw" placeholder="搜索客户 / 车牌 / 备注" oninput="filterLedger()">
     <div id="ledger-list">${ledgerRows(rows)}</div></div>`;
   window._ledger = rows;
@@ -173,14 +186,21 @@ async function renderLedger() {
 function ledgerRows(rows) {
   if (!rows.length) return '<p class="muted">暂无记录</p>';
   return rows.map(t => `<div style="border-bottom:1px solid var(--line);padding:12px 0">
-    <b>${t.date}</b> ${t.type === 'in' ? '<span class="pos">入库</span>' : '<span class="neg">出库</span> ' + esc(t.customer_name || '')}
-    ${t.plate ? '· ' + esc(t.plate) : ''}<br>${tons(t.tons)} × ${t.unit_price} = <b>${money(t.amount)}</b>
+    ${me.role === 'admin' ? `<input type="checkbox" class="tx-check" value="${t.id}" style="width:22px;height:22px;vertical-align:middle"> ` : ''}<b>${t.date}</b> ${t.type === 'in' ? '<span class="pos">入库</span>' : '<span class="neg">出库</span> ' + esc(t.customer_name || '')}
+    ${t.plate ? '· ' + esc(t.plate) : ''}<br>${tons(t.tons)} × ${priceFmt(t.unit_price)} 元/${unitLabel()} = <b>${money(t.amount)}</b>
     ${t.note ? '<br><span class="muted">' + esc(t.note) + '</span>' : ''}
     ${me.role === 'admin' ? `<button class="danger" style="float:right;padding:6px 12px" onclick="delTx(${t.id})">删除</button>` : ''}
     ${t.photos && t.photos !== '[]' ? '<br>' + JSON.parse(t.photos).map(p => `<img class="thumb" src="${p}">`).join('') : ''}</div>`).join('');
 }
 function filterLedger() { const kw = $('#kw').value.trim();
   $('#ledger-list').innerHTML = ledgerRows(window._ledger.filter(t => !kw || (t.customer_name || '').includes(kw) || (t.plate || '').includes(kw) || (t.note || '').includes(kw))); }
+async function bulkTx(fixKg) {
+  const ids = [...document.querySelectorAll('.tx-check:checked')].map(c => +c.value);
+  if (!ids.length) return toast('先勾选要改的记录');
+  if (!confirm('把选中的 ' + ids.length + ' 条记录改到 ' + $('#bulk-date').value + (fixKg ? '，并按公斤修正数量' : '') + '？')) return;
+  await post('/api/transactions/bulk', { ids, date: $('#bulk-date').value, fix_kg: fixKg });
+  dash = null; toast('已修改'); renderLedger();
+}
 async function delTx(id) { if (!confirm('删除这条记录？')) return;
   await api('/api/transactions/' + id, { method: 'DELETE' }); dash = null; renderLedger(); }
 
@@ -193,13 +213,13 @@ async function renderStats() {
     <div class="grid">${statCard('入库', tons(s.in_tons) + '<br>' + money(s.in_amount))}
     ${statCard('出库', tons(s.out_tons) + '<br>' + money(s.out_amount))}
     ${statCard('结余', money(s.balance))}${statCard('当前库存', tons(s.inventory_tons))}</div>
-    <div class="card"><h3>每日出入库（吨）</h3>${s.daily.length ? s.daily.map(d =>
+    <div class="card"><h3>每日出入库（${unitLabel()}）</h3>${s.daily.length ? s.daily.map(d =>
       `<div class="row" style="margin:6px 0"><span style="flex:0 0 52px">${d.date.slice(5)}</span>
        <div style="flex:1"><div style="height:14px;border-radius:7px;background:var(--accent);width:${d.out_tons / max * 100}%"></div>
        <div style="height:14px;border-radius:7px;background:var(--accent2);opacity:.55;width:${d.in_tons / max * 100}%"></div></div>
-       <span style="flex:0 0 110px;text-align:right">出${d.out_tons} 入${d.in_tons}</span></div>`).join('') : '<p class="muted">本期暂无数据</p>'}</div>
-    ${s.by_customer.length ? `<div class="card"><h3>按客户汇总（出库）</h3><table><tr><th>客户</th><th>吨数</th><th>金额</th><th>笔数</th></tr>
-      ${s.by_customer.map(c => `<tr><td>${esc(c.name)}</td><td>${c.out_tons}</td><td>${money(c.out_amount)}</td><td>${c.cnt}</td></tr>`).join('')}</table></div>` : ''}
+       <span style="flex:0 0 130px;text-align:right">出${qtyFmt(d.out_tons)} 入${qtyFmt(d.in_tons)}</span></div>`).join('') : '<p class="muted">本期暂无数据</p>'}</div>
+    ${s.by_customer.length ? `<div class="card"><h3>按客户汇总（出库）</h3><table><tr><th>客户</th><th>${unitLabel()}</th><th>金额</th><th>笔数</th></tr>
+      ${s.by_customer.map(c => `<tr><td>${esc(c.name)}</td><td>${qtyFmt(c.out_tons)}</td><td>${money(c.out_amount)}</td><td>${c.cnt}</td></tr>`).join('')}</table></div>` : ''}
     ${me.role === 'admin' ? `<div class="card"><h3>月末对账</h3><div class="row">
       <input type="month" id="rec-month" value="${s.from.slice(0, 7)}"><button class="primary" style="flex:0 0 120px" onclick="reconcile()">对账</button></div>
       <div id="rec-out"></div></div>` : ''}`;
@@ -218,14 +238,15 @@ async function renderMore() {
   if (admin) accounts = (await api('/api/accounts')).data.accounts;
   prices = (await api('/api/prices')).data.prices;
   app.innerHTML = `
+    <div class="card"><h2>数量单位</h2>${unitPicker()}<p class="muted">记账、库存、统计和油价都会按所选单位显示，1 吨 = 1000 公斤，金额不变。</p></div>
     <div class="card"><h2>换主题</h2>${themePicker()}</div>
     ${admin ? `<div class="card"><h2>每日油价</h2>
       <label>日期</label><input id="p-date" type="date" value="${dash?.today || ''}">
-      <div class="row"><div><label>进价</label><input id="p-cost" type="number" step="any"></div>
-      <div><label>发价</label><input id="p-sell" type="number" step="any"></div></div>
+      <div class="row"><div><label>进价（元/${unitLabel()}）</label><input id="p-cost" type="number" step="any"></div>
+      <div><label>发价（元/${unitLabel()}）</label><input id="p-sell" type="number" step="any"></div></div>
       <button class="bigbtn primary" onclick="savePrice()">保存油价</button>
       <table><tr><th>日期</th><th>进价</th><th>发价</th></tr>
-      ${prices.slice(0, 14).map(p => `<tr><td>${p.date}</td><td>${p.cost_price ?? '—'}</td><td>${p.sell_price ?? '—'}</td></tr>`).join('')}</table></div>
+      ${prices.slice(0, 14).map(p => `<tr><td>${p.date}</td><td>${priceFmt(p.cost_price)}</td><td>${priceFmt(p.sell_price)}</td></tr>`).join('')}</table></div>
     <div class="card"><h2>客户管理</h2>
       ${customers.map(c => `<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line)"><span>${esc(c.name)} ${c.plate ? '· ' + esc(c.plate) : ''}<br><span class="muted">累计 ${tons(c.out_tons)} · ${money(c.out_amount)}</span></span></div>`).join('') || '<p class="muted">暂无客户</p>'}
       <button style="width:100%;margin-top:12px" onclick="addCustomer().then(renderMore)">＋ 添加客户</button></div>
@@ -244,12 +265,13 @@ async function renderMore() {
       <label style="display:block;margin-top:16px">导入 Excel（出入库记录 / 客户 / 油价）</label>
       <input type="file" accept=".xlsx" onchange="importXlsx(this)"><div id="import-out"></div></div>
     <div class="card"><h2>库存设置</h2>
-      <label>期初库存（吨）</label><input id="s-opening" type="number" step="any" value="${dash?.opening_tons ?? 0}">
-      <label>低库存提醒线（吨，0=关闭）</label><input id="s-low" type="number" step="any" value="${dash?.low_stock_threshold ?? 0}">
+      <label>期初库存（${unitLabel()}）</label><input id="s-opening" type="number" step="any" value="${qtyNum(dash?.opening_tons ?? 0)}">
+      <label>低库存提醒线（${unitLabel()}，0=关闭）</label><input id="s-low" type="number" step="any" value="${qtyNum(dash?.low_stock_threshold ?? 0)}">
       <button class="bigbtn primary" onclick="saveSettings()">保存设置</button></div>` : ''}
     <div class="card"><button class="bigbtn danger" onclick="logout()">退出登录</button></div>`;
 }
-async function savePrice() { await post('/api/prices', { date: $('#p-date').value, cost_price: $('#p-cost').value, sell_price: $('#p-sell').value });
+async function savePrice() { const cv = v => v === '' ? '' : (unit === 'kg' ? parseFloat(v) * 1000 : v);
+  await post('/api/prices', { date: $('#p-date').value, cost_price: cv($('#p-cost').value), sell_price: cv($('#p-sell').value) });
   dash = null; toast('油价已保存'); renderMore(); }
 async function addAccount() { try { await post('/api/accounts', { username: $('#a-user').value.trim(), password: $('#a-pw').value,
   role: $('#a-role').value, customer_id: $('#a-cust')?.value }); toast('账号已开通'); renderMore(); } catch (e) { toast(e.message); } }
@@ -258,7 +280,8 @@ async function importXlsx(input) { const f = input.files[0]; if (!f) return;
   const r = await fetch('/api/import', { method: 'POST', body: f }); const d = await r.json();
   $('#import-out').innerHTML = r.ok ? `<div class="warn">导入完成：记录 ${d.transactions} 笔，油价 ${d.prices} 条，新客户 ${d.customers} 个${d.skipped.length ? '<br>跳过 ' + d.skipped.length + ' 行（缺日期/吨数/客户）' : ''}</div>` : `<div class="warn">${esc(d.error)}</div>`;
   customers = (await api('/api/customers')).data.customers; dash = null; }
-async function saveSettings() { await post('/api/settings', { opening_tons: $('#s-opening').value, low_stock: $('#s-low').value });
+async function saveSettings() { const cv = v => unit === 'kg' ? parseFloat(v || 0) / 1000 : v;
+  await post('/api/settings', { opening_tons: cv($('#s-opening').value), low_stock: cv($('#s-low').value) });
   dash = null; toast('设置已保存'); }
 async function logout() { await post('/api/logout', {}); location.reload(); }
 boot().catch(e => { app.innerHTML = '<div class="card">加载失败：' + esc(e.message) + '</div>'; });
